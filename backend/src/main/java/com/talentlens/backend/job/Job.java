@@ -1,12 +1,8 @@
 package com.talentlens.backend.job;
 
 import jakarta.persistence.*;
-import org.hibernate.Length;
 
-import java.math.BigInteger;
 import java.time.Instant;
-import java.util.Date;
-import java.util.Vector;
 
 @Entity
 @Table(name = "jobs")
@@ -29,13 +25,12 @@ public class Job {
         this.description = description;
     }
 
-    public Job() {
-
+    protected Job() {
     }
 
     @PrePersist
-    void onCreate(){
-        this.createdAt= Instant.now();
+    void onCreate() {
+        this.createdAt = Instant.now();
     }
 
     public Long getId() {
@@ -53,5 +48,4 @@ public class Job {
     public Instant getCreatedAt() {
         return createdAt;
     }
-
 }
