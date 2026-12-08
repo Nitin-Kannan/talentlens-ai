@@ -1,0 +1,12 @@
+# Editors
+.idea/
+.vscode/
+*.iml
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Env files (secrets never go to Git)
+.env
+.env.*
