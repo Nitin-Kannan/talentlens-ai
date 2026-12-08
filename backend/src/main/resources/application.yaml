@@ -1,6 +1,11 @@
 spring:
   application:
     name: backend
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: true
+    open-in-view: false
 server:
   port: 8081
   
