@@ -1,12 +1,15 @@
 package com.talentlens.backend.common;
 
 import com.talentlens.backend.job.JobNotFoundException;
+import com.talentlens.backend.resume.InvalidResumeException;
+import com.talentlens.backend.resume.ResumeNotFoundException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -32,6 +35,28 @@ public class GlobalExceptionHandler {
                 HttpStatus.BAD_REQUEST, "One or more fields are invalid");
         problem.setTitle("Validation failed");
         problem.setProperty("errors", errors);
+        return problem;
+    }
+
+    @ExceptionHandler(ResumeNotFoundException.class)
+    public ProblemDetail handleResumeNotFound(ResumeNotFoundException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());
+        problem.setTitle("Resume not found");
+        return problem;
+    }
+
+    @ExceptionHandler(InvalidResumeException.class)
+    public ProblemDetail handleInvalidResume(InvalidResumeException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
+        problem.setTitle("Invalid resume");
+        return problem;
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ProblemDetail handleTooLarge(MaxUploadSizeExceededException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.CONTENT_TOO_LARGE, "File is larger than the 5 MB limit");
+        problem.setTitle("File too large");
         return problem;
     }
 }
