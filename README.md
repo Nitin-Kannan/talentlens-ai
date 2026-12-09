@@ -37,7 +37,7 @@ Vector search ranks hundreds of resumes in milliseconds. The slower LLM is only 
 | Backend | Java 21, Spring Boot 4.1, Spring Data JPA, Bean Validation |
 | AI | Spring AI 2.0, Ollama (`qwen2.5:3b`, `nomic-embed-text`) |
 | Database | PostgreSQL 17 + pgvector |
-| Resume parsing | Apache Tika |
+| Resume parsing | Apache Tika 3.3 (PDF and DOCX) |
 | Frontend (planned) | React, TypeScript, Vite, Tailwind |
 | Security (planned) | Spring Security + JWT |
 | Infrastructure | Docker, Docker Compose, RabbitMQ (planned), GitHub Actions (planned) |
@@ -63,8 +63,8 @@ Currently this is a single Spring Boot app. It will be split into services in we
 - [x] Spring Boot backend connected to PostgreSQL + pgvector (Docker)
 - [x] Ollama running local models on GPU
 - [x] Job REST API: create, list, get by id
-- [ ] Error handling (ProblemDetail)
-- [ ] Resume upload + text extraction
+- [x] Consistent error responses (ProblemDetail, RFC 9457)
+- [x] Resume upload (PDF, DOCX) with text extraction via Apache Tika
 - [ ] Embeddings + semantic ranking
 - [ ] LLM evaluation of top matches
 - [ ] React frontend
@@ -89,18 +89,75 @@ Spring Boot starts the PostgreSQL + pgvector container automatically from `compo
 
 ## API (so far)
 
+### Jobs
+
 | Method | Endpoint | Description |
 |---|---|---|
-| `POST` | `/api/jobs` | Create a job |
+| `POST` | `/api/jobs` | Create a job (JSON: `title`, `description`) |
 | `GET` | `/api/jobs` | List all jobs |
 | `GET` | `/api/jobs/{id}` | Get one job |
 
-Example:
 ```bash
 curl -X POST http://localhost:8081/api/jobs \
   -H "Content-Type: application/json" \
   -d '{"title":"Java Backend Developer","description":"Spring Boot, REST APIs, PostgreSQL"}'
 ```
+
+### Resumes
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/api/resumes` | Upload a resume (multipart form field `file`; PDF or DOCX, max 5 MB) |
+| `GET` | `/api/resumes` | List all resumes, each with a 300-character text preview |
+| `GET` | `/api/resumes/{id}` | Get one resume |
+
+```bash
+curl -X POST http://localhost:8081/api/resumes \
+  -F "file=@my_resume.pdf"
+```
+
+Example response:
+```json
+{
+  "id": 1,
+  "originalFilename": "my_resume.pdf",
+  "contentType": "application/pdf",
+  "textPreview": "JANE DOE\n\nBackend developer with 3 years of experience in Java...",
+  "uploadedAt": "2026-12-09T16:47:38.206Z"
+}
+```
+
+### Errors
+
+Every error uses the standard [ProblemDetail](https://www.rfc-editor.org/rfc/rfc9457) format, so clients can handle them the same way.
+
+| Situation | Status |
+|---|---|
+| Job or resume not found | `404` |
+| Invalid job fields (with a per-field `errors` map) | `400` |
+| Empty file, unsupported type, or no readable text (e.g. a scanned PDF) | `400` |
+| File larger than 5 MB | `413` |
+
+```json
+{
+  "title": "Validation failed",
+  "status": 400,
+  "detail": "One or more fields are invalid",
+  "instance": "/api/jobs",
+  "errors": { "title": "Title is required" }
+}
+```
+
+## Project structure
+
+```
+backend/src/main/java/com/talentlens/backend
+├── common/    GlobalExceptionHandler (shared error handling)
+├── job/       Job entity, repository, service, controller, DTOs
+└── resume/    Resume entity, repository, service, controller, DTO, TextExtractor (Tika)
+```
+
+Code is organised by feature, with the same layers in each: controller → service → repository → entity, and records for request and response DTOs.
 
 ## Author
 
