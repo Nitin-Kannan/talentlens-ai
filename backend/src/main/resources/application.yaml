@@ -13,6 +13,17 @@ spring:
   mvc:
     problemdetails:
       enabled: true
+  ai:
+    ollama:
+      base-url: http://localhost:11434
+      embedding:
+        options:
+          model: nomic-embed-text
+    vectorstore:
+      pgvector:
+        dimensions: 768
+        distance-type: COSINE_DISTANCE
+        index-type: HNSW
+        initialize-schema: true
 server:
-  port: 8081
-  
+  port: 8081 
