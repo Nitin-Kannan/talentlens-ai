@@ -2,7 +2,7 @@
 
 **AI-powered resume screening that ranks candidates by meaning, not keywords, and explains the top matches. Runs entirely on your own machine.**
 
-> 🚧 **Work in progress.** Being built in public over about 4 weeks. See [Progress](#progress) for what works today.
+> 🚧 **Work in progress.** Being built in public over about 4 weeks. The backend MVP is complete; the frontend is next. See [Progress](#progress).
 
 ---
 
@@ -11,10 +11,8 @@
 A recruiter creates a job and uploads resumes (PDF or Word). TalentLens:
 
 1. **Ranks every resume by meaning.** Resumes and the job description are turned into embeddings, so "Spring Boot developer" matches "Java backend engineer" even with different words.
-2. **Explains the best matches.** A local LLM reads the top 10 and returns a score, strengths, gaps and a short reasoning.
+2. **Explains the best matches.** A local LLM reads the top candidates and returns a score, strengths, gaps and a short reasoning.
 3. **Keeps data private.** All AI runs locally through [Ollama](https://ollama.com). No resume leaves the machine.
-
-Candidates can also upload their own resume and get a gap report against a job.
 
 ## How the scoring works
 
@@ -23,32 +21,37 @@ flowchart LR
     A[Job + resumes] --> B[Extract text<br/>Apache Tika]
     B --> C[Embed text<br/>nomic-embed-text]
     C --> D[Rank all by similarity<br/>pgvector]
-    D --> E[Top 10]
-    E --> F[LLM evaluation<br/>qwen2.5:3b, JSON]
+    D --> E[Top N]
+    E --> F[LLM evaluation<br/>qwen2.5:3b, JSON schema]
     F --> G[Final score<br/>40% similarity + 60% LLM]
 ```
 
-Vector search ranks hundreds of resumes in milliseconds. The slower LLM is only used where it matters: explaining the candidates a recruiter will actually read.
+**Stage 1, ranking:** vector search ranks every resume in milliseconds.
+**Stage 2, explaining:** the slower LLM reads only the top candidates and explains each one.
 
-**Status:** stage 1 (embeddings and ranking) is live. Stage 2 (LLM evaluation and the combined score) is next.
+```
+final score (0–100) = 0.4 × (similarity × 100) + 0.6 × LLM score
+```
 
-### First result
+The LLM is forced into a fixed JSON shape with Ollama's JSON Schema mode. Spring AI generates the schema from a Java record. Every answer is also validated (score 0–100, reasoning present) and retried once; if it still fails, the candidate is saved as `FAILED` with the reason instead of breaking the request.
 
-Two resumes ranked against a "Java Backend Developer" job, by meaning alone, with no keyword rules:
+### Results so far
 
-| Resume | Similarity |
-|---|---|
-| Java Full Stack Developer | **0.631** |
-| Business Analyst | 0.515 |
+Two resumes against a "Java Backend Developer" job:
 
-Scores are cosine similarity between embeddings. They are relative: what matters is the order and the gap, not the absolute number.
+| Resume | Similarity | LLM score | Final score |
+|---|---|---|---|
+| Java Full Stack Developer | 0.631 | 75 | **70.2** |
+| Business Analyst | 0.515 | 20 | 32.6 |
+
+The gap grows from 0.12 with similarity alone to 37.6 points once the LLM reads the resumes. Scores are for ranking candidates against each other, not a pass mark.
 
 ## Tech stack
 
 | Layer | Technology |
 |---|---|
 | Backend | Java 21, Spring Boot 4.1, Spring Data JPA, Bean Validation |
-| AI | Spring AI 2.0.1, Ollama (`nomic-embed-text` for embeddings; `qwen2.5:3b` for evaluation, coming next) |
+| AI | Spring AI 2.0.1, Ollama: `nomic-embed-text` (embeddings), `qwen2.5:3b` (evaluation) |
 | Database | PostgreSQL 17 + pgvector (Spring AI `VectorStore`, HNSW index, cosine distance) |
 | Resume parsing | Apache Tika 3.3 (PDF and DOCX) |
 | Frontend (planned) | React, TypeScript, Vite, Tailwind |
@@ -69,7 +72,7 @@ flowchart TD
     AI --> OL[Ollama]
 ```
 
-Currently this is a single Spring Boot app. It will be split into services in week 4.
+Currently this is a single Spring Boot app. It will be split into services in week 4, with RabbitMQ moving the slow LLM work to the background.
 
 ## Progress
 
@@ -79,7 +82,7 @@ Currently this is a single Spring Boot app. It will be split into services in we
 - [x] Consistent error responses (ProblemDetail, RFC 9457)
 - [x] Resume upload (PDF, DOCX) with text extraction via Apache Tika
 - [x] Embeddings + semantic ranking (Spring AI, `nomic-embed-text`, pgvector)
-- [ ] LLM evaluation of top matches
+- [x] LLM evaluation of top matches with structured JSON output and combined score
 - [ ] React frontend
 - [ ] JWT authentication with roles
 - [ ] Tests, CI, API docs
@@ -98,9 +101,9 @@ cd backend
 ./mvnw spring-boot:run        # Windows: mvnw.cmd spring-boot:run
 ```
 
-Spring Boot starts the PostgreSQL + pgvector container automatically from `compose.yaml`, and Spring AI creates the `vector_store` table on first run. Ollama must be running, since every resume upload is embedded. The API runs on `http://localhost:8081`.
+Spring Boot starts the PostgreSQL + pgvector container automatically from `compose.yaml`, and Spring AI creates the `vector_store` table on first run. Ollama must be running, since resume uploads are embedded and evaluations call the LLM. The API runs on `http://localhost:8081`.
 
-## API (so far)
+## API
 
 ### Jobs
 
@@ -120,57 +123,60 @@ curl -X POST http://localhost:8081/api/jobs \
 
 | Method | Endpoint | Description |
 |---|---|---|
-| `POST` | `/api/resumes` | Upload a resume (multipart form field `file`; PDF or DOCX, max 5 MB). The text is also embedded and stored for matching. |
+| `POST` | `/api/resumes` | Upload a resume (multipart form field `file`; PDF or DOCX, max 5 MB). The text is also embedded for matching. |
 | `GET` | `/api/resumes` | List all resumes, each with a 300-character text preview |
 | `GET` | `/api/resumes/{id}` | Get one resume |
 
 ```bash
-curl -X POST http://localhost:8081/api/resumes \
-  -F "file=@my_resume.pdf"
+curl -X POST http://localhost:8081/api/resumes -F "file=@my_resume.pdf"
 ```
 
-Example response:
-```json
-{
-  "id": 1,
-  "originalFilename": "my_resume.pdf",
-  "contentType": "application/pdf",
-  "textPreview": "JANE DOE\n\nBackend developer with 3 years of experience in Java...",
-  "uploadedAt": "2026-12-09T16:47:38.206Z"
-}
-```
-
-### Matching
+### Matching (stage 1)
 
 | Method | Endpoint | Description |
 |---|---|---|
-| `GET` | `/api/jobs/{jobId}/matches?limit=10` | Resumes ranked by semantic similarity to the job description (limit 1–50, default 10) |
+| `GET` | `/api/jobs/{jobId}/matches?limit=10` | Resumes ranked by semantic similarity to the job (limit 1–50) |
 
-Example response:
+```json
+[
+  { "resumeId": 3, "originalFilename": "java_developer.pdf", "similarity": 0.631, "textPreview": "Java Full Stack Developer | Spring Boot..." },
+  { "resumeId": 2, "originalFilename": "business_analyst.pdf", "similarity": 0.515, "textPreview": "Business Analyst with a background in..." }
+]
+```
+
+### Evaluations (stage 2)
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/api/jobs/{jobId}/evaluations?top=5` | Runs the LLM on the top matches (1–10) and saves the results. Takes a few seconds per resume. |
+| `GET` | `/api/jobs/{jobId}/evaluations` | Saved results, best first (failed ones last) |
+
+Re-running an evaluation updates the existing result for each job and resume pair instead of creating a duplicate.
+
 ```json
 [
   {
+    "matchResultId": 1,
     "resumeId": 3,
     "originalFilename": "java_developer.pdf",
-    "similarity": 0.631,
-    "textPreview": "Java Full Stack Developer | Spring Boot | REST APIs..."
-  },
-  {
-    "resumeId": 2,
-    "originalFilename": "business_analyst.pdf",
-    "similarity": 0.515,
-    "textPreview": "Business Analyst with a background in engineering..."
+    "status": "DONE",
+    "similarityScore": 0.631,
+    "llmScore": 75,
+    "finalScore": 70.2,
+    "strengths": ["Strong foundation in Java and Spring Boot", "Experience with REST APIs"],
+    "gaps": ["No direct PostgreSQL experience mentioned"],
+    "reasoning": "Relevant Spring Boot and REST API experience, but limited evidence of PostgreSQL."
   }
 ]
 ```
 
 ### Errors
 
-Every error uses the standard [ProblemDetail](https://www.rfc-editor.org/rfc/rfc9457) format, so clients can handle them the same way.
+Every error uses the standard [ProblemDetail](https://www.rfc-editor.org/rfc/rfc9457) format.
 
 | Situation | Status |
 |---|---|
-| Job or resume not found (including matches for an unknown job) | `404` |
+| Job or resume not found (including matches and evaluations for an unknown job) | `404` |
 | Invalid job fields (with a per-field `errors` map) | `400` |
 | Empty file, unsupported type, or no readable text (e.g. a scanned PDF) | `400` |
 | File larger than 5 MB | `413` |
@@ -185,17 +191,59 @@ Every error uses the standard [ProblemDetail](https://www.rfc-editor.org/rfc/rfc
 }
 ```
 
+## Data model
+
+```mermaid
+erDiagram
+    JOBS ||--o{ MATCH_RESULTS : has
+    RESUMES ||--o{ MATCH_RESULTS : "scored in"
+    JOBS {
+        bigint id PK
+        varchar title
+        text description
+        timestamp created_at
+    }
+    RESUMES {
+        bigint id PK
+        varchar original_filename
+        varchar content_type
+        text extracted_text
+        timestamp uploaded_at
+    }
+    MATCH_RESULTS {
+        bigint id PK
+        bigint job_id FK
+        bigint resume_id FK
+        varchar status
+        double similarity_score
+        int llm_score
+        double final_score
+        text strengths
+        text gaps
+        text reasoning
+        timestamp created_at
+    }
+```
+
+Resume embeddings live in Spring AI's `vector_store` table, linked by `resumeId` in each row's metadata.
+
 ## Project structure
 
 ```
 backend/src/main/java/com/talentlens/backend
 ├── common/    GlobalExceptionHandler (shared error handling)
 ├── job/       Job entity, repository, service, controller, DTOs
-├── matching/  MatchingService (vector search), MatchingController, RankedResume
+├── matching/  Vector ranking, LLM evaluation, MatchResult entity, controllers
 └── resume/    Resume entity, repository, service, controller, DTO, TextExtractor (Tika)
 ```
 
 Code is organised by feature, with the same layers in each: controller → service → repository → entity, and records for request and response DTOs.
+
+## Known limitations
+
+- With a very short job description, the 3B model sometimes invents gaps or strengths. Detailed job descriptions give noticeably better explanations.
+- Evaluations run synchronously for now, so the request waits for the LLM. This moves to a background queue (RabbitMQ) in week 4.
+- Scanned resumes (images) are rejected, since there is no text to extract. OCR is out of scope.
 
 ## Author
 
