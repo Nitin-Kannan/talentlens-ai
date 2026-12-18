@@ -22,6 +22,7 @@ import java.util.stream.Collectors;
 public class MatchingService {
 
     private static final int MAX_LIMIT = 50;
+    private static final String SEARCH_QUERY_PREFIX = "search_query: ";
 
     private final JobRepository jobRepository;
     private final ResumeRepository resumeRepository;
@@ -44,8 +45,9 @@ public class MatchingService {
 
         List<Document> matches = vectorStore.similaritySearch(
                 SearchRequest.builder()
-                        .query(job.getDescription())
+                        .query(SEARCH_QUERY_PREFIX + job.getDescription())
                         .topK(topK)
+                        .filterExpression("jobId == " + jobId)
                         .build());
 
         List<Long> resumeIds = matches.stream()
