@@ -1,6 +1,8 @@
 package com.talentlens.backend.resume;
 
+import com.talentlens.backend.job.Job;
 import jakarta.persistence.*;
+
 import java.time.Instant;
 
 @Entity
@@ -10,6 +12,10 @@ public class Resume {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "job_id")
+    private Job job;
 
     @Column(nullable = false, length = 255)
     private String originalFilename;
@@ -23,20 +29,27 @@ public class Resume {
     @Column(nullable = false, updatable = false)
     private Instant uploadedAt;
 
-    public Resume(String originalFilename, String contentType, String extractedText) {
+    public Resume(Job job, String originalFilename, String contentType, String extractedText) {
+        this.job = job;
         this.originalFilename = originalFilename;
         this.contentType = contentType;
         this.extractedText = extractedText;
     }
 
-    protected Resume(){
+    protected Resume() {
     }
 
     @PrePersist
-    void onCreate() {this.uploadedAt = Instant.now();}
+    void onCreate() {
+        this.uploadedAt = Instant.now();
+    }
 
     public Long getId() {
         return id;
+    }
+
+    public Job getJob() {
+        return job;
     }
 
     public String getOriginalFilename() {

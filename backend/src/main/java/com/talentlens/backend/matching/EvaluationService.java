@@ -45,6 +45,14 @@ public class EvaluationService {
         int limit = Math.max(1, Math.min(top, MAX_TOP));
         List<RankedResume> ranked = matchingService.rankResumes(jobId, limit);
 
+        JobRequirements requirements = null;
+        String requirementsError = null;
+        try {
+            requirements = llmEvaluator.extractRequirements(job.getTitle(), job.getDescription());
+        } catch (LlmEvaluationException e) {
+            requirementsError = "Could not read the job requirements: " + e.getMessage();
+        }
+
         List<EvaluationResponse> responses = new ArrayList<>();
         for (RankedResume candidate : ranked) {
             Resume resume = resumeRepository.findById(candidate.resumeId())
@@ -54,9 +62,15 @@ public class EvaluationService {
                     .findByJobIdAndResumeId(jobId, resume.getId())
                     .orElseGet(() -> new MatchResult(job, resume, candidate.similarity()));
 
+            if (requirements == null) {
+                result.markFailed(candidate.similarity(), requirementsError);
+                MatchResult saved = matchResultRepository.save(result);
+                responses.add(EvaluationResponse.from(saved, resume));
+                continue;
+            }
+
             try {
-                LlmEvaluation evaluation = llmEvaluator.evaluate(
-                        job.getTitle(), job.getDescription(), resume.getExtractedText());
+                LlmEvaluation evaluation = llmEvaluator.evaluate(requirements, resume.getExtractedText());
                 result.markDone(
                         candidate.similarity(),
                         evaluation.score(),

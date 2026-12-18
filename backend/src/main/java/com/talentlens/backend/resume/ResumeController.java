@@ -8,7 +8,6 @@ import org.springframework.web.multipart.MultipartFile;
 import java.util.List;
 
 @RestController
-@RequestMapping("/api/resumes")
 public class ResumeController {
 
     private final ResumeService resumeService;
@@ -17,18 +16,19 @@ public class ResumeController {
         this.resumeService = resumeService;
     }
 
-    @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PostMapping(value = "/api/jobs/{jobId}/resumes", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
-    public ResumeResponse upload(@RequestParam("file") MultipartFile file) {
-        return resumeService.upload(file);
+    public ResumeResponse upload(@PathVariable Long jobId,
+                                 @RequestParam("file") MultipartFile file) {
+        return resumeService.upload(jobId, file);
     }
 
-    @GetMapping
-    public List<ResumeResponse> findAll() {
-        return resumeService.findAll();
+    @GetMapping("/api/jobs/{jobId}/resumes")
+    public List<ResumeResponse> findByJob(@PathVariable Long jobId) {
+        return resumeService.findByJob(jobId);
     }
 
-    @GetMapping("/{id}")
+    @GetMapping("/api/resumes/{id}")
     public ResumeResponse findById(@PathVariable Long id) {
         return resumeService.findById(id);
     }

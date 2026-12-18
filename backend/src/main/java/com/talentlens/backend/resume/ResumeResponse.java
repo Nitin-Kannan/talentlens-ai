@@ -4,6 +4,7 @@ import java.time.Instant;
 
 public record ResumeResponse(
         Long id,
+        Long jobId,
         String originalFilename,
         String contentType,
         String textPreview,
@@ -20,6 +21,7 @@ public record ResumeResponse(
 
         return new ResumeResponse(
                 resume.getId(),
+                resume.getJob().getId(),
                 resume.getOriginalFilename(),
                 resume.getContentType(),
                 preview,

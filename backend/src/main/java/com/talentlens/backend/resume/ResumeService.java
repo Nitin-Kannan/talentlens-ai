@@ -1,5 +1,8 @@
 package com.talentlens.backend.resume;
 
+import com.talentlens.backend.job.Job;
+import com.talentlens.backend.job.JobNotFoundException;
+import com.talentlens.backend.job.JobRepository;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.stereotype.Service;
@@ -18,20 +21,28 @@ public class ResumeService {
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     );
 
+    private static final String SEARCH_DOCUMENT_PREFIX = "search_document: ";
+
     private final ResumeRepository resumeRepository;
+    private final JobRepository jobRepository;
     private final TextExtractor textExtractor;
     private final VectorStore vectorStore;
 
     public ResumeService(ResumeRepository resumeRepository,
+                         JobRepository jobRepository,
                          TextExtractor textExtractor,
                          VectorStore vectorStore) {
         this.resumeRepository = resumeRepository;
+        this.jobRepository = jobRepository;
         this.textExtractor = textExtractor;
         this.vectorStore = vectorStore;
     }
 
     @Transactional
-    public ResumeResponse upload(MultipartFile file) {
+    public ResumeResponse upload(Long jobId, MultipartFile file) {
+        Job job = jobRepository.findById(jobId)
+                .orElseThrow(() -> new JobNotFoundException(jobId));
+
         if (file.isEmpty()) {
             throw new InvalidResumeException("File is empty");
         }
@@ -46,18 +57,23 @@ public class ResumeService {
             throw new InvalidResumeException("No readable text found. Scanned resumes are not supported");
         }
 
-        Resume resume = new Resume(file.getOriginalFilename(), contentType, text);
+        Resume resume = new Resume(job, file.getOriginalFilename(), contentType, text);
         Resume saved = resumeRepository.save(resume);
 
-        Document document = new Document(text, Map.of("resumeId", saved.getId()));
+        Document document = new Document(SEARCH_DOCUMENT_PREFIX + text, Map.of(
+                "resumeId", saved.getId(),
+                "jobId", jobId));
         vectorStore.add(List.of(document));
 
         return ResumeResponse.from(saved);
     }
 
     @Transactional(readOnly = true)
-    public List<ResumeResponse> findAll() {
-        return resumeRepository.findAll()
+    public List<ResumeResponse> findByJob(Long jobId) {
+        if (!jobRepository.existsById(jobId)) {
+            throw new JobNotFoundException(jobId);
+        }
+        return resumeRepository.findByJobIdOrderByUploadedAtDesc(jobId)
                 .stream()
                 .map(ResumeResponse::from)
                 .toList();
