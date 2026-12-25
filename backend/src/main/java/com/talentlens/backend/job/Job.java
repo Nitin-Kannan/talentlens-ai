@@ -1,5 +1,6 @@
 package com.talentlens.backend.job;
 
+import com.talentlens.backend.user.User;
 import jakarta.persistence.*;
 
 import java.time.Instant;
@@ -11,6 +12,10 @@ public class Job {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "owner_id")
+    private User owner;
+
     @Column(nullable = false, length = 200)
     private String title;
 
@@ -20,7 +25,8 @@ public class Job {
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
 
-    public Job(String title, String description) {
+    public Job(User owner, String title, String description) {
+        this.owner = owner;
         this.title = title;
         this.description = description;
     }
@@ -35,6 +41,10 @@ public class Job {
 
     public Long getId() {
         return id;
+    }
+
+    public User getOwner() {
+        return owner;
     }
 
     public String getTitle() {

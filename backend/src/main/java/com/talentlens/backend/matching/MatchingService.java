@@ -37,8 +37,8 @@ public class MatchingService {
     }
 
     @Transactional(readOnly = true)
-    public List<RankedResume> rankResumes(Long jobId, int limit) {
-        Job job = jobRepository.findById(jobId)
+    public List<RankedResume> rankResumes(Long jobId, Long ownerId, int limit) {
+        Job job = jobRepository.findByIdAndOwnerId(jobId, ownerId)
                 .orElseThrow(() -> new JobNotFoundException(jobId));
 
         int topK = Math.max(1, Math.min(limit, MAX_LIMIT));
