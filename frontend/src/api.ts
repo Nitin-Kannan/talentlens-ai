@@ -1,3 +1,6 @@
+import { clearSession, getSession } from './session.ts'
+import type { Session } from './session.ts'
+
 export type Job = {
   id: number
   title: string
@@ -56,8 +59,17 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, init)
+  const token = getSession()?.token
+  const headers = new Headers(init?.headers)
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`)
+  }
+
+  const response = await fetch(path, { ...init, headers })
   if (!response.ok) {
+    if (response.status === 401 && token && getSession()?.token === token) {
+      clearSession()
+    }
     const problem: ProblemDetail | null = await response.json().catch(() => null)
     throw new ApiError(
       problem?.detail ?? problem?.title ?? `Request failed with status ${response.status}`,
@@ -66,6 +78,22 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     )
   }
   return (await response.json()) as T
+}
+
+export function register(fullName: string, email: string, password: string): Promise<Session> {
+  return request<Session>('/api/auth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fullName, email, password }),
+  })
+}
+
+export function login(email: string, password: string): Promise<Session> {
+  return request<Session>('/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+  })
 }
 
 export function listJobs(): Promise<Job[]> {
