@@ -13,6 +13,7 @@ A recruiter creates a job and uploads resumes (PDF or Word). TalentLens:
 1. **Ranks every resume by meaning.** Resumes and the job description are turned into embeddings, so "Spring Boot developer" matches "Java backend engineer" even with different words.
 2. **Explains the best matches.** A local LLM reads the top candidates and returns a score, strengths, gaps and a short reasoning.
 3. **Keeps data private.** All AI runs locally through [Ollama](https://ollama.com). No resume leaves the machine.
+4. **Keeps recruiters separate.** Each recruiter logs in and sees only their own jobs, resumes and results.
 
 ## Screenshots
 
@@ -84,7 +85,7 @@ The two stages correct each other. By similarity alone, the Python developer ran
 | Database | PostgreSQL 17 + pgvector (Spring AI `VectorStore`, HNSW index, cosine distance) |
 | Resume parsing | Apache Tika 3.3 (PDF and DOCX) |
 | Frontend | React 19, TypeScript, Vite, Tailwind CSS 4, React Router |
-| Security (planned) | Spring Security + JWT |
+| Security | Spring Security 7, JWT (HS256), BCrypt |
 | Infrastructure | Docker, Docker Compose, RabbitMQ (planned), GitHub Actions (planned) |
 
 ## Planned architecture
@@ -114,7 +115,8 @@ Currently this is a single Spring Boot app. It will be split into services in we
 - [x] LLM evaluation: requirements extracted once per job, evidence-based checks per resume, score calculated in Java
 - [x] Resumes scoped to a job, with vector search filtered by job
 - [x] React + TypeScript frontend: jobs page and job workspace (upload, ranking, AI evaluation)
-- [ ] JWT authentication with roles
+- [x] JWT authentication: register, login, and jobs private to their owner
+- [x] Login and register pages, protected routes, logout
 - [ ] Tests, CI, API docs
 - [ ] Microservices + RabbitMQ
 - [ ] One-command Docker Compose setup
@@ -142,20 +144,67 @@ cd frontend
 npm install
 npm run dev
 ```
-Open `http://localhost:5173`. In development, Vite forwards every `/api` request to the backend on port 8081, so no CORS setup is needed.
+Open `http://localhost:5173` and create an account. In development, Vite forwards every `/api` request to the backend on port 8081, so no CORS setup is needed.
+
+**Configuration**
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `JWT_SECRET` | A development-only value in `application.yaml` | Signs the login tokens. Must be at least 32 bytes. Set your own for anything beyond local use. |
+
+## Security
+
+```mermaid
+sequenceDiagram
+    participant UI as React
+    participant API as Spring Boot
+    participant DB as PostgreSQL
+    UI->>API: POST /api/auth/login
+    API->>DB: Find user by email
+    API->>API: Compare password with BCrypt hash
+    API-->>UI: Signed JWT, valid for 2 hours
+    UI->>API: GET /api/jobs + Bearer token
+    API->>API: Check signature and expiry
+    API->>DB: Jobs where owner = user id from token
+    API-->>UI: Only this user's jobs
+```
+
+- **Stateless:** there is no server session. Every request carries the token, and only register and login are open.
+- **Passwords** are stored as BCrypt hashes, never as plain text.
+- **Ownership is part of the query.** Every lookup filters by the user id from the token, so another recruiter's job returns `404`, not `403`. A `403` would confirm that the job exists.
+- **Login errors are identical** for an unknown email and a wrong password.
 
 ## API
+
+Every endpoint except register and login needs an `Authorization: Bearer <token>` header.
+
+### Authentication
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/api/auth/register` | Create an account (JSON: `email`, `password` of 8 to 72 characters, `fullName`). Returns a token. |
+| `POST` | `/api/auth/login` | Log in (JSON: `email`, `password`). Returns a token. |
+| `GET` | `/api/auth/me` | The logged-in user |
+
+```json
+{
+  "token": "eyJhbGciOiJIUzI1NiJ9...",
+  "expiresAt": "2026-12-25T07:29:41Z",
+  "user": { "id": 1, "email": "recruiter@example.com", "fullName": "Example Recruiter", "role": "RECRUITER" }
+}
+```
 
 ### Jobs
 
 | Method | Endpoint | Description |
 |---|---|---|
 | `POST` | `/api/jobs` | Create a job (JSON: `title`, `description`) |
-| `GET` | `/api/jobs` | List all jobs |
+| `GET` | `/api/jobs` | List your jobs, newest first |
 | `GET` | `/api/jobs/{id}` | Get one job |
 
 ```bash
 curl -X POST http://localhost:8081/api/jobs \
+  -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"title":"Java Backend Developer","description":"Spring Boot, REST APIs, PostgreSQL"}'
 ```
@@ -169,7 +218,9 @@ curl -X POST http://localhost:8081/api/jobs \
 | `GET` | `/api/resumes/{id}` | Get one resume |
 
 ```bash
-curl -X POST http://localhost:8081/api/jobs/1/resumes -F "file=@my_resume.pdf"
+curl -X POST http://localhost:8081/api/jobs/1/resumes \
+  -H "Authorization: Bearer $TOKEN" \
+  -F "file=@my_resume.pdf"
 ```
 
 ### Matching (stage 1)
@@ -217,8 +268,10 @@ Every error uses the standard [ProblemDetail](https://www.rfc-editor.org/rfc/rfc
 
 | Situation | Status |
 |---|---|
-| Job or resume not found (including matches and evaluations for an unknown job) | `404` |
-| Invalid job fields (with a per-field `errors` map) | `400` |
+| Missing, invalid or expired token, or a failed login | `401` |
+| Job or resume not found, or owned by another user | `404` |
+| Email already registered | `409` |
+| Invalid fields (with a per-field `errors` map) | `400` |
 | Empty file, unsupported type, or no readable text (e.g. a scanned PDF) | `400` |
 | File larger than 5 MB | `413` |
 
@@ -236,11 +289,21 @@ Every error uses the standard [ProblemDetail](https://www.rfc-editor.org/rfc/rfc
 
 ```mermaid
 erDiagram
+    USERS ||--o{ JOBS : owns
     JOBS ||--o{ RESUMES : receives
     JOBS ||--o{ MATCH_RESULTS : has
     RESUMES ||--o{ MATCH_RESULTS : "scored in"
+    USERS {
+        bigint id PK
+        varchar email UK
+        varchar password_hash
+        varchar full_name
+        varchar role
+        timestamp created_at
+    }
     JOBS {
         bigint id PK
+        bigint owner_id FK
         varchar title
         text description
         timestamp created_at
@@ -274,15 +337,19 @@ Resume embeddings live in Spring AI's `vector_store` table, with `resumeId` and 
 
 ```
 backend/src/main/java/com/talentlens/backend
+├── auth/      Register, login, token creation (TokenService)
 ├── common/    GlobalExceptionHandler (shared error handling)
 ├── job/       Job entity, repository, service, controller, DTOs
 ├── matching/  Vector ranking, requirement extraction and checks (LlmEvaluator), MatchResult entity, controllers
-└── resume/    Resume entity, repository, service, controller, DTO, TextExtractor (Tika)
+├── resume/    Resume entity, repository, service, controller, DTO, TextExtractor (Tika)
+├── security/  SecurityConfig, JWT settings, 401 responses, @CurrentUserId
+└── user/      User entity, Role, repository, DTO
 
 frontend/src
 ├── api.ts         Types mirroring the backend DTOs, and one function per endpoint
-├── pages/         JobsPage, JobWorkspacePage
-└── components/    EvaluationCard, ErrorBanner
+├── session.ts     Login state, kept in localStorage
+├── pages/         AuthPage, JobsPage, JobWorkspacePage
+└── components/    EvaluationCard, ErrorBanner, RequireAuth
 ```
 
 The backend is organised by feature, with the same layers in each: controller → service → repository → entity, and records for request and response DTOs. The frontend reads the backend's ProblemDetail errors, so validation messages show next to the right form field.
@@ -292,6 +359,8 @@ The backend is organised by feature, with the same layers in each: controller �
 - The 3B model still makes occasional mistakes: it sometimes reuses the same piece of evidence for several requirements, or counts a related skill too generously (the DevOps profile above edges past the 3-year Java developer). Detailed job descriptions help, and the requirement list keeps mistakes visible instead of hidden in a single number.
 - Stage 1 favours resumes with similar wording, so evaluating the top 10 rather than the top 5 matters: it lets stage 2 correct the order.
 - Evaluations run synchronously for now, so the request waits for the LLM. This moves to a background queue (RabbitMQ) in week 4.
+- The login token is kept in `localStorage`, which scripts on the page can read. An `HttpOnly` cookie would be safer, but needs CSRF protection. The 2-hour expiry limits the risk.
+- There is one role (`RECRUITER`) and no password reset yet.
 - Scanned resumes (images) are rejected, since there is no text to extract. OCR is out of scope.
 
 ## Author
