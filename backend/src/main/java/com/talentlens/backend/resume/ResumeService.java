@@ -39,8 +39,8 @@ public class ResumeService {
     }
 
     @Transactional
-    public ResumeResponse upload(Long jobId, MultipartFile file) {
-        Job job = jobRepository.findById(jobId)
+    public ResumeResponse upload(Long jobId, Long ownerId, MultipartFile file) {
+        Job job = jobRepository.findByIdAndOwnerId(jobId, ownerId)
                 .orElseThrow(() -> new JobNotFoundException(jobId));
 
         if (file.isEmpty()) {
@@ -69,8 +69,8 @@ public class ResumeService {
     }
 
     @Transactional(readOnly = true)
-    public List<ResumeResponse> findByJob(Long jobId) {
-        if (!jobRepository.existsById(jobId)) {
+    public List<ResumeResponse> findByJob(Long jobId, Long ownerId) {
+        if (!jobRepository.existsByIdAndOwnerId(jobId, ownerId)) {
             throw new JobNotFoundException(jobId);
         }
         return resumeRepository.findByJobIdOrderByUploadedAtDesc(jobId)
@@ -80,8 +80,8 @@ public class ResumeService {
     }
 
     @Transactional(readOnly = true)
-    public ResumeResponse findById(Long id) {
-        Resume resume = resumeRepository.findById(id)
+    public ResumeResponse findById(Long id, Long ownerId) {
+        Resume resume = resumeRepository.findByIdAndJobOwnerId(id, ownerId)
                 .orElseThrow(() -> new ResumeNotFoundException(id));
         return ResumeResponse.from(resume);
     }

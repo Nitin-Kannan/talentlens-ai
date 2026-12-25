@@ -1,5 +1,6 @@
 package com.talentlens.backend.matching;
 
+import com.talentlens.backend.security.CurrentUserId;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -21,12 +22,13 @@ public class EvaluationController {
 
     @PostMapping
     public List<EvaluationResponse> evaluate(@PathVariable Long jobId,
-                                             @RequestParam(defaultValue = "5") int top) {
-        return evaluationService.evaluateTopMatches(jobId, top);
+                                             @RequestParam(defaultValue = "5") int top,
+                                             @CurrentUserId Long userId) {
+        return evaluationService.evaluateTopMatches(jobId, userId, top);
     }
 
     @GetMapping
-    public List<EvaluationResponse> findAll(@PathVariable Long jobId) {
-        return evaluationService.findEvaluations(jobId);
+    public List<EvaluationResponse> findAll(@PathVariable Long jobId, @CurrentUserId Long userId) {
+        return evaluationService.findEvaluations(jobId, userId);
     }
 }

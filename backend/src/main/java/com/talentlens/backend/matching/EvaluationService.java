@@ -38,12 +38,12 @@ public class EvaluationService {
         this.llmEvaluator = llmEvaluator;
     }
 
-    public List<EvaluationResponse> evaluateTopMatches(Long jobId, int top) {
-        Job job = jobRepository.findById(jobId)
+    public List<EvaluationResponse> evaluateTopMatches(Long jobId, Long ownerId, int top) {
+        Job job = jobRepository.findByIdAndOwnerId(jobId, ownerId)
                 .orElseThrow(() -> new JobNotFoundException(jobId));
 
         int limit = Math.max(1, Math.min(top, MAX_TOP));
-        List<RankedResume> ranked = matchingService.rankResumes(jobId, limit);
+        List<RankedResume> ranked = matchingService.rankResumes(jobId, ownerId, limit);
 
         JobRequirements requirements = null;
         String requirementsError = null;
@@ -91,8 +91,8 @@ public class EvaluationService {
     }
 
     @Transactional(readOnly = true)
-    public List<EvaluationResponse> findEvaluations(Long jobId) {
-        if (!jobRepository.existsById(jobId)) {
+    public List<EvaluationResponse> findEvaluations(Long jobId, Long ownerId) {
+        if (!jobRepository.existsByIdAndOwnerId(jobId, ownerId)) {
             throw new JobNotFoundException(jobId);
         }
         return matchResultRepository.findByJobId(jobId)
