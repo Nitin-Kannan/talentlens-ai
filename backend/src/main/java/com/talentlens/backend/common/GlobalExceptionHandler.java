@@ -5,6 +5,8 @@ import com.talentlens.backend.auth.InvalidCredentialsException;
 import com.talentlens.backend.job.JobNotFoundException;
 import com.talentlens.backend.resume.InvalidResumeException;
 import com.talentlens.backend.resume.ResumeNotFoundException;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.security.core.AuthenticationException;
@@ -19,6 +21,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 @RestControllerAdvice
+@Order(Ordered.HIGHEST_PRECEDENCE)
 public class GlobalExceptionHandler {
 
     @ExceptionHandler(JobNotFoundException.class)

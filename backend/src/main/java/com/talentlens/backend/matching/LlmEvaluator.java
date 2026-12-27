@@ -119,7 +119,7 @@ public class LlmEvaluator {
             boolean met = check.met() && check.evidence() != null && !check.evidence().isBlank();
 
             if (met) {
-                strengths.add(requirement + ": " + check.evidence().strip());
+                strengths.add(requirement + ": " + singleLine(check.evidence()));
                 if (mustHave) {
                     mustMet++;
                 } else {
@@ -181,6 +181,10 @@ public class LlmEvaluator {
                 .distinct()
                 .limit(max)
                 .toList();
+    }
+
+    private String singleLine(String text) {
+        return text.strip().replaceAll("\\s+", " ");
     }
 
     private String truncate(String text) {
