@@ -1,5 +1,7 @@
 # TalentLens AI
 
+[![CI](https://github.com/Nitin-Kannan/talentlens-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/Nitin-Kannan/talentlens-ai/actions/workflows/ci.yml)
+
 **AI-powered resume screening that ranks candidates by meaning, not keywords, and explains the top matches. Runs entirely on your own machine.**
 
 > 🚧 **Work in progress.** Being built in public over about 4 weeks. The MVP works end to end, in the browser. See [Progress](#progress).
@@ -86,7 +88,8 @@ The two stages correct each other. By similarity alone, the Python developer ran
 | Resume parsing | Apache Tika 3.3 (PDF and DOCX) |
 | Frontend | React 19, TypeScript, Vite, Tailwind CSS 4, React Router |
 | Security | Spring Security 7, JWT (HS256), BCrypt |
-| Infrastructure | Docker, Docker Compose, RabbitMQ (planned), GitHub Actions (planned) |
+| Testing | JUnit, Mockito, AssertJ, Testcontainers |
+| Infrastructure | Docker, Docker Compose, GitHub Actions, RabbitMQ (planned) |
 
 ## Planned architecture
 
@@ -117,13 +120,15 @@ Currently this is a single Spring Boot app. It will be split into services in we
 - [x] React + TypeScript frontend: jobs page and job workspace (upload, ranking, AI evaluation)
 - [x] JWT authentication: register, login, and jobs private to their owner
 - [x] Login and register pages, protected routes, logout
-- [ ] Tests, CI, API docs
+- [x] Unit tests, plus integration tests against a real PostgreSQL (Testcontainers)
+- [x] CI with GitHub Actions on every pull request
+- [ ] API docs (Swagger)
 - [ ] Microservices + RabbitMQ
 - [ ] One-command Docker Compose setup
 
 ## Run it locally
 
-**Prerequisites:** Java 21, Node.js 20+, Docker Desktop, [Ollama](https://ollama.com)
+**Prerequisites:** Java 21, Node.js 22.22+, Docker Desktop, [Ollama](https://ollama.com)
 
 **1. Models**
 ```bash
@@ -173,6 +178,22 @@ sequenceDiagram
 - **Passwords** are stored as BCrypt hashes, never as plain text.
 - **Ownership is part of the query.** Every lookup filters by the user id from the token, so another recruiter's job returns `404`, not `403`. A `403` would confirm that the job exists.
 - **Login errors are identical** for an unknown email and a wrong password.
+
+## Tests
+
+```bash
+cd backend
+./mvnw test        # Windows: mvnw.cmd test
+```
+
+Docker must be running. Ollama is not needed, because the tests never call a real model.
+
+| Type | What it covers |
+|---|---|
+| **Unit** (JUnit, Mockito) | Score calculation, retries on invalid model replies, evidence rules, password hashing, login errors |
+| **Integration** (Testcontainers) | The whole app over HTTP with a temporary PostgreSQL + pgvector: missing and forged tokens, and jobs, resumes, matches and evaluations opened by the wrong user |
+
+Every pull request runs these tests, plus the frontend lint, type check and build, in GitHub Actions.
 
 ## API
 
